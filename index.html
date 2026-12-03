@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shatter Pane</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=JetBrains+Mono&display=swap">
+<style>
+[hidden] { display: none !important; }
+/* Layout: full-bleed photographed room with a big glass pane in a steel frame filling the view; settings card bottom-left, reset button bottom-right (both full width on phones). Single dark look by choice. */
+:root {
+  --ink: #f3f1ec;
+  --ink-dim: rgba(243, 241, 236, .62);
+  --card: rgba(18, 17, 16, .74);
+  --edge: rgba(243, 241, 236, .16);
+  --accent: #9fd8c8;
+  --on-accent: #0d1512;
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: #2a2622; color: var(--ink); font-family: var(--font-display); overflow: hidden; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.menu-btn, .reset-btn {
+  position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  height: 44px; cursor: pointer; color: var(--ink);
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.menu-btn { left: 16px; width: 44px; display: grid; place-items: center; }
+.reset-btn { right: 16px; padding: 0 18px; font: 600 .95rem/1 var(--font-display); }
+.menu-btn:hover, .reset-btn:hover { border-color: var(--ink-dim); }
+.menu-btn:focus-visible, .reset-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.menu-btn .bars { position: relative; width: 18px; height: 12px; }
+.menu-btn .bars span {
+  position: absolute; left: 0; width: 100%; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .2s ease, opacity .2s ease, top .2s ease;
+}
+.menu-btn .bars span:nth-child(1) { top: 0; }
+.menu-btn .bars span:nth-child(2) { top: 5px; }
+.menu-btn .bars span:nth-child(3) { top: 10px; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(1) { top: 5px; transform: rotate(45deg); }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(2) { opacity: 0; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(3) { top: 5px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .menu-btn .bars span { transition: none; } }
+
+.panel {
+  position: fixed; left: 16px; bottom: calc(16px + 44px + 8px + env(safe-area-inset-bottom, 0px));
+  max-height: calc(100% - 100px); overflow-y: auto;
+  width: min(300px, calc(100% - 32px));
+  display: grid; gap: 10px; padding: 14px;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.panel h1 { margin: 0; font-size: 1rem; font-weight: 700; letter-spacing: .02em; }
+.field { display: grid; gap: 4px; }
+.field-label, .row label { font-family: var(--font-data); font-size: .66rem; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-dim); }
+.row { display: grid; grid-template-columns: 92px 1fr 40px; align-items: center; gap: 8px; }
+.row input[type="range"] { width: 100%; accent-color: var(--accent); min-width: 0; }
+.row output { font-family: var(--font-data); font-size: .72rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.panel input:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; border: 1px solid var(--edge); border-radius: 8px; background: rgba(243, 241, 236, .04); }
+.seg button {
+  font: 500 .85rem/1 var(--font-display); color: var(--ink-dim);
+  background: transparent; border: 0; border-radius: 6px; padding: 7px 8px; cursor: pointer;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
+.note { margin: 0; font-family: var(--font-data); font-size: .64rem; line-height: 1.5; color: var(--ink-dim); }
+
+@media (max-width: 480px) {
+  .panel { width: calc(100% - 32px); gap: 8px; padding: 12px; }
+}
+
+.hint {
+  position: fixed; left: 50%; top: calc(20px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+  margin: 0; padding: 8px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--edge);
+  font-family: var(--font-data); font-size: .72rem; letter-spacing: .02em; color: var(--ink);
+  pointer-events: none; transition: opacity .5s ease; white-space: nowrap;
+}
+.hint.gone { opacity: 0; }
+
+.nogl {
+  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  text-align: center; color: var(--ink-dim); font-size: .95rem;
+}
+</style>
+</head>
+<body>
+
+<canvas id="c" tabindex="0" aria-label="A big pane of glass in a steel frame, standing in an old room. Click the glass, or press Enter, to crack it from that point; it then falls apart into hundreds of shards that tumble and bounce on the floor. Press R to put the glass back."></canvas>
+
+<button class="menu-btn" id="menu" type="button" aria-label="Settings" aria-expanded="false" aria-controls="panel">
+  <span class="bars" aria-hidden="true"><span></span><span></span><span></span></span>
+</button>
+<button class="reset-btn" id="reset" type="button" hidden>New pane</button>
+
+<form class="panel" id="panel" autocomplete="off" hidden>
+  <h1>Shatter Pane</h1>
+  <div class="field">
+    <span class="field-label" id="pieces-label">Pieces</span>
+    <div class="seg" role="group" aria-labelledby="pieces-label">
+      <button type="button" data-pieces="few" aria-pressed="false">Fewer</button>
+      <button type="button" data-pieces="many" aria-pressed="true">More</button>
+    </div>
+  </div>
+  <div class="row"><label for="force">Force</label><input id="force" type="range" min="0.2" max="2" step="0.05" value="1"><output for="force" id="force-v">1.00</output></div>
+  <div class="row"><label for="bounce">Bounce</label><input id="bounce" type="range" min="0" max="0.6" step="0.05" value="0.15"><output for="bounce" id="bounce-v">0.15</output></div>
+  <p class="note">Cracks run out from the hit point and ring around it, so pieces are small near the impact and large at the edges.</p>
+</form>
+
+<p class="hint" id="hint">Click the glass</p>
+
+<div class="nogl" id="nogl" hidden>This page needs WebGL. Turn on hardware acceleration in your browser, then reload.</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GroundedSkybox } from 'three/addons/objects/GroundedSkybox.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (err) {
+  document.getElementById('nogl').hidden = false;
+  throw err;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// 2.4 is the exposure at which ACES of the HDR best matches Poly Haven's JPG of it, pixel for pixel, so the
+// frame and glass sit in the photo at the photo's own brightness.
+renderer.toneMappingExposure = 2.4;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ---------- fracture ----------
+   Cracks run out from the hit point along jittered spokes and join up in jittered rings, spaced tighter near
+   the impact. Each spoke-by-ring cell is one shard, clipped to the pane. The cells tile the outer ring, which
+   is made big enough to contain the pane, so the clipped shards cover the pane exactly. */
+function polyArea(poly) {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return a / 2;
+}
+// Sutherland-Hodgman against the rectangle |x| <= hw, |y| <= hh.
+function clipRect(poly, hw, hh) {
+  const edges = [[1, 0, hw], [-1, 0, hw], [0, 1, hh], [0, -1, hh]];   // inside when nx*x + ny*y <= d
+  let out = poly;
+  for (const [nx, ny, d] of edges) {
+    const src = out;
+    out = [];
+    for (let i = 0; i < src.length; i++) {
+      const p = src[i], q = src[(i + 1) % src.length];
+      const fp = nx * p[0] + ny * p[1] - d, fq = nx * q[0] + ny * q[1] - d;
+      if (fp <= 0) out.push(p);
+      if ((fp < 0 && fq > 0) || (fp > 0 && fq < 0)) {
+        const t = fp / (fp - fq);
+        out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+      }
+    }
+    if (out.length < 3) return [];
+  }
+  return out;
+}
+function fracture(px, py, w, h, spokes, rings, rand) {
+  const hw = w / 2, hh = h / 2;
+  const far = Math.hypot(hw + Math.abs(px), hh + Math.abs(py));
+  const base = rand() * Math.PI * 2;
+  const angles = [];
+  for (let i = 0; i < spokes; i++) angles.push(base + ((i + (rand() - 0.5) * 0.6) / spokes) * Math.PI * 2);
+  // Spoke gaps stay under 1.6 × 2π/spokes, so a chord across one is at least outer·cos(0.8 × 2π/spokes) from the hit.
+  const outer = (far / Math.cos((0.8 * Math.PI * 2) / spokes)) * 1.02;
+  const pt = [];
+  for (let i = 0; i < spokes; i++) {
+    const row = [[px, py]];
+    for (let k = 1; k <= rings; k++) {
+      const r = k === rings ? outer : outer * Math.pow(k / rings, 1.8) * (1 + (rand() - 0.5) * 0.12);
+      row.push([px + Math.cos(angles[i]) * r, py + Math.sin(angles[i]) * r]);
+    }
+    pt.push(row);
+  }
+  // Real cracks wander: each crack is a jagged polyline, and the two shards on either side share it exactly.
+  // Short cracks near the hit stay straight, so thin wedges there cannot cross themselves.
+  const jag = (a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    const n = Math.min(6, Math.floor(len / 0.12));
+    const out = [a];
+    for (let s = 1; s < n; s++) {
+      const t = s / n, off = (rand() - 0.5) * (len / n) * 0.5;
+      out.push([a[0] + dx * t - (dy / len) * off, a[1] + dy * t + (dx / len) * off]);
+    }
+    out.push(b);
+    return out;
+  };
+  const spokeEdge = [], ringEdge = [], ringKept = [];
+  for (let i = 0; i < spokes; i++) {
+    const j = (i + 1) % spokes;
+    spokeEdge.push([]); ringEdge.push([]); ringKept.push([]);
+    for (let k = 0; k < rings; k++) spokeEdge[i].push(jag(pt[i][k], pt[i][k + 1]));
+    for (let k = 0; k <= rings; k++) {
+      // The outer ring lies outside the pane and must stay straight, or a wiggle could cut into a corner.
+      ringEdge[i].push(k === 0 ? null : k === rings ? [pt[i][k], pt[j][k]] : jag(pt[i][k], pt[j][k]));
+      // Rings around the hit are broken: only some arcs crack, so some shards run long like splinters.
+      ringKept[i].push(k === 1 || k === rings || (k > 1 && rand() < 0.65));
+    }
+  }
+  // Append a polyline to a polygon, skipping its first point (already there as the previous end).
+  const follow = (poly, line) => { for (let s = 1; s < line.length; s++) poly.push(line[s]); };
+  const rev = (line) => line.slice().reverse();
+  const shards = [], lines = [];
+  for (let i = 0; i < spokes; i++) {
+    const j = (i + 1) % spokes;
+    let k0 = 0;
+    for (let k1 = 1; k1 <= rings; k1++) {
+      if (!ringKept[i][k1]) continue;
+      // Cell between spokes i and j, from ring k0 out to ring k1 (k0 = 0 is the hit point itself).
+      const cell = [pt[i][k0]];
+      for (let k = k0; k < k1; k++) follow(cell, spokeEdge[i][k]);
+      follow(cell, ringEdge[i][k1]);
+      for (let k = k1 - 1; k >= k0; k--) follow(cell, rev(spokeEdge[j][k]));
+      if (k0 > 0) follow(cell, rev(ringEdge[i][k0]));
+      cell.pop();   // the walk ends where it started
+      const poly = clipRect(cell, hw, hh);
+      if (poly.length >= 3 && Math.abs(polyArea(poly)) > 1e-7) shards.push(poly);
+      k0 = k1;
+    }
+    for (let k = 0; k < rings; k++) lines.push({ pts: spokeEdge[i][k], bright: 0.55 + rand() * 0.45 });
+    for (let k = 1; k < rings; k++) if (ringKept[i][k]) lines.push({ pts: ringEdge[i][k], bright: 0.25 + rand() * 0.5 });
+  }
+  return { shards, lines };
+}
+
+/* ---------- scene ---------- */
+const PANE_W = 3.0, PANE_H = 2.0, PANE_D = 0.012;
+const BAR = 0.05;                       // steel frame bar width
+const PANE_Y = BAR + PANE_H / 2;        // pane centre height; the frame stands on the floor (y = 0)
+const G = 9.8;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a2622);   // until the photo arrives
+
+/* Poly Haven "Abandoned Tiled Room" (CC0): a 360° HDR photo of a derelict tiled room with low evening sun in
+   its windows (the brightest pixel is about 2000 times the median, 11 stops). The HDR lights the frame and is what
+   the glass reflects and refracts. Artifacts do not serve .hdr files, so it travels as base64 text and goes to
+   RGBELoader as a blob. */
+fetch('textures/abandoned_tiled_room_1k.hdr.b64.txt')
+  .then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })
+  .then((b64) => {
+    const bin = Uint8Array.from(atob(b64.replace(/\s+/g, '')), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bin]));
+    new RGBELoader().load(url, (hdr) => {
+      hdr.mapping = THREE.EquirectangularReflectionMapping;
+      scene.environment = hdr;
+      URL.revokeObjectURL(url);
+    });
+  })
+  .catch((err) => console.error('Shatter Pane: textures/abandoned_tiled_room_1k.hdr.b64.txt did not load.', err));
+
+// The visible room is Poly Haven's own tonemapped JPG of the same HDR at 4096 × 2048, already exposed for display.
+// A 360° photo only looks right from where it was taken, so the grounded skybox is centred on the camera and
+// the camera stays at that height (EYE); off that spot the walls bend. The skybox also turns the photo's floor
+// into a flat floor at y = 0 for the shards to land on.
+const EYE = 1.6;
+let sky = null;
+const room = new THREE.TextureLoader().load('textures/abandoned_tiled_room_4k.jpg', () => {
+  sky = new GroundedSkybox(room, EYE, 40);
+  sky.material.toneMapped = false;
+  sky.position.set(camA.x, EYE, camA.z);
+  scene.add(sky);
+}, undefined, () => console.error('Shatter Pane: textures/abandoned_tiled_room_4k.jpg did not load.'));
+room.mapping = THREE.EquirectangularReflectionMapping;
+room.colorSpace = THREE.SRGBColorSpace;
+room.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
+
+// The shadow light comes from the brightest 0.05% of the HDR (the big sunlit window, 7° up, behind and to the
+// right of the camera; see hdr-check.mjs). Window light is broad, so its shadows are soft and long.
+const SUN = new THREE.Vector3(0.8415, 0.1264, 0.5252).normalize();
+const sun = new THREE.DirectionalLight(0xffefcb, 1.5);   // the mean colour of those pixels
+sun.position.copy(SUN).multiplyScalar(15);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = sun.shadow.camera.bottom = -6;
+sun.shadow.camera.right = sun.shadow.camera.top = 6;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 30;
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+sun.shadow.radius = 6;
+scene.add(sun);
+const shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShadowMaterial({ opacity: 0.3 }));
+shadowFloor.rotation.x = -Math.PI / 2;
+shadowFloor.position.y = 0.001;
+shadowFloor.receiveShadow = true;
+scene.add(shadowFloor);
+
+// Dust, smudges and old wipe marks: a roughness map that blurs the view through the glass in patches,
+// which is most of what makes a real pane visible at all.
+const smudgeMap = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgb(20,20,20)';
+  g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 90; i++) {   // soft blotches: dust and fingerprints
+    const x = Math.random() * 512, y = Math.random() * 512, r = 6 + Math.random() * 40;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    const v = Math.round(60 + Math.random() * 120);
+    grad.addColorStop(0, `rgba(${v},${v},${v},.7)`);
+    grad.addColorStop(1, `rgba(${v},${v},${v},0)`);
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 14; i++) {   // faint arcs left by a cloth
+    g.strokeStyle = `rgba(110,110,110,${0.08 + Math.random() * 0.12})`;
+    g.lineWidth = 8 + Math.random() * 18;
+    g.beginPath();
+    const x = Math.random() * 512, y = Math.random() * 512;
+    g.arc(x, y, 60 + Math.random() * 140, Math.random() * 6.28, Math.random() * 6.28);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+})();
+// Tuned for a true HDR: envMapIntensity is 1 (the old 8-bit photo needed 1.8 to show any reflection), so the
+// sunlit windows (radiance about 20) reflect at the real 4% of plain glass and still burn bright.
+const glass = new THREE.MeshPhysicalMaterial({
+  color: 0xf0f6f2, metalness: 0, roughness: 0.6, roughnessMap: smudgeMap, transmission: 1, thickness: PANE_D, ior: 1.52,
+  attenuationColor: new THREE.Color(0x9fd8c8), attenuationDistance: 0.6,
+  clearcoat: 1, clearcoatRoughness: 0.04,   // stands in for the back surface's own sharp reflection: a real pane has two
+  specularIntensity: 1, envMapIntensity: 1, side: THREE.DoubleSide,
+});
+// Seen edge-on, window glass looks pale green because light crosses the whole width of the sheet.
+const glassEdge = new THREE.MeshPhysicalMaterial({
+  color: 0xc4e8d8, metalness: 0, roughness: 0.3, transmission: 0.35, thickness: 0.05, ior: 1.52,
+  attenuationColor: new THREE.Color(0x7cc4a6), attenuationDistance: 0.3, envMapIntensity: 1,
+});
+// ExtrudeGeometry puts the two faces in group 0 and the cut sides in group 1.
+const shardMats = [glass, glassEdge];
+
+// Steel frame: two posts, a top rail and a bottom rail, with feet.
+const steel = new THREE.MeshStandardMaterial({ color: 0x2c2d30, metalness: 0.85, roughness: 0.4 });
+const stand = new THREE.Group();
+const bar = (w, h, d, x, y, z) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), steel);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  stand.add(m);
+};
+const outerW = PANE_W + BAR * 2;
+bar(BAR, PANE_H + BAR * 2, 0.06, -(PANE_W + BAR) / 2, PANE_Y, 0);
+bar(BAR, PANE_H + BAR * 2, 0.06, (PANE_W + BAR) / 2, PANE_Y, 0);
+bar(outerW, BAR, 0.06, 0, PANE_Y + (PANE_H + BAR) / 2, 0);
+bar(outerW, BAR, 0.06, 0, BAR / 2, 0);
+bar(0.08, 0.03, 0.5, -(PANE_W + BAR) / 2, 0.015, 0);
+bar(0.08, 0.03, 0.5, (PANE_W + BAR) / 2, 0.015, 0);
+scene.add(stand);
+
+// BoxGeometry groups: +x, -x, +y, -y (the edges), then +z, -z (the faces).
+const pane = new THREE.Mesh(new THREE.BoxGeometry(PANE_W, PANE_H, PANE_D), [glassEdge, glassEdge, glassEdge, glassEdge, glass, glass]);
+pane.position.y = PANE_Y;
+scene.add(pane);
+
+// Crack lines drawn on the front of the pane; they grow out from the hit point, then fade as the glass falls.
+const crackUniforms = { uReveal: { value: 0 }, uOpacity: { value: 0 } };
+const crackMat = new THREE.ShaderMaterial({
+  uniforms: crackUniforms,
+  vertexShader: `
+attribute float aDist, aBright;
+varying float vDist, vBright;
+varying vec2 vLocal;
+void main() {
+  vDist = aDist;
+  vBright = aBright;
+  vLocal = position.xy;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+  fragmentShader: `
+uniform float uReveal, uOpacity;
+varying float vDist, vBright;
+varying vec2 vLocal;
+void main() {
+  if (vDist > uReveal || abs(vLocal.x) > ${(PANE_W / 2).toFixed(4)} || abs(vLocal.y) > ${(PANE_H / 2).toFixed(4)}) discard;
+  // Cracks catch the light unevenly and fade with distance from the crushed area around the hit.
+  float a = uOpacity * vBright * (0.45 + 0.55 * exp(-vDist * 1.5));
+  gl_FragColor = vec4(vec3(0.93, 0.97, 0.96), a);
+}`,
+  transparent: true, depthWrite: false,
+});
+const cracks = new THREE.LineSegments(new THREE.BufferGeometry(), crackMat);
+cracks.position.set(0, PANE_Y, PANE_D / 2 + 0.0008);
+cracks.frustumCulled = false;
+scene.add(cracks);
+
+/* ---------- breaking ---------- */
+const settings = { pieces: 'many', force: 1, bounce: 0.15 };
+const PIECES = { few: [12, 8], many: [20, 13] };
+let shards = [];
+let broke = null;   // { t0, hitX, hitY, maxDist }
+let clock = 0;
+
+function clearShards() {
+  for (const s of shards) {
+    scene.remove(s.mesh);
+    s.mesh.geometry.dispose();
+  }
+  shards = [];
+}
+
+function breakAt(hx, hy) {
+  if (broke) return;
+  const [spokes, rings] = PIECES[settings.pieces];
+  const { shards: polys, lines } = fracture(hx, hy, PANE_W, PANE_H, spokes, rings, Math.random);
+  const linePos = [], lineDist = [], lineBright = [];
+  let maxDist = 0;
+  for (const { pts, bright } of lines) {
+    for (let s = 0; s + 1 < pts.length; s++) {
+      for (const p of [pts[s], pts[s + 1]]) {
+        linePos.push(p[0], p[1], 0);
+        lineDist.push(Math.hypot(p[0] - hx, p[1] - hy));
+        lineBright.push(bright);
+      }
+    }
+  }
+  for (const poly of polys) {
+    let cx = 0, cy = 0;
+    for (const [x, y] of poly) { cx += x; cy += y; }
+    cx /= poly.length; cy /= poly.length;
+    const shape = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x - cx, y - cy)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: PANE_D, bevelEnabled: false, curveSegments: 1 });
+    geo.translate(0, 0, -PANE_D / 2);
+    const mesh = new THREE.Mesh(geo, shardMats);
+    mesh.position.set(cx, PANE_Y + cy, 0);
+    scene.add(mesh);
+    const dist = Math.hypot(cx - hx, cy - hy);
+    maxDist = Math.max(maxDist, dist);
+    const pts = [];
+    let size = 0;
+    for (const [x, y] of poly) {
+      size = Math.max(size, Math.hypot(x - cx, y - cy));
+      for (const z of [-PANE_D / 2, PANE_D / 2]) pts.push(new THREE.Vector3(x - cx, y - cy, z));
+    }
+    // Only the pieces right at the hit are punched away from the viewer; the rest of the sheet drops almost
+    // straight down with little spin, the way a broken pane slumps out of its frame.
+    const punch = settings.force * Math.max(0, 1 - dist / 0.45) * 1.6;
+    const dir = dist > 1e-4 ? new THREE.Vector2(cx - hx, cy - hy).divideScalar(dist) : new THREE.Vector2();
+    const rnd = () => Math.random() - 0.5;
+    shards.push({
+      mesh, pts,
+      invI: 6 / Math.max(size * size, 1e-4),   // per unit mass, a thin plate of this radius
+      start: 0.5 + dist * 0.07 + Math.random() * 0.08,
+      vel: new THREE.Vector3(dir.x * punch * 0.3 + rnd() * 0.08, dir.y * punch * 0.2, -punch + rnd() * 0.15 * settings.force),
+      ang: new THREE.Vector3(rnd(), rnd(), rnd()).multiplyScalar(0.8 + punch * 3),
+      grounded: false,
+    });
+  }
+  const g = cracks.geometry;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
+  g.setAttribute('aDist', new THREE.Float32BufferAttribute(lineDist, 1));
+  g.setAttribute('aBright', new THREE.Float32BufferAttribute(lineBright, 1));
+  pane.visible = false;
+  broke = { t0: clock, maxDist: Math.max(maxDist, ...lineDist.filter((d) => d < 3)) };
+  hint.classList.add('gone');
+  resetBtn.hidden = false;
+}
+
+function resetPane() {
+  clearShards();
+  broke = null;
+  pane.visible = true;
+  crackUniforms.uOpacity.value = 0;
+  crackUniforms.uReveal.value = 0;
+  resetBtn.hidden = true;
+  view.from = view.at; view.to = 0; view.t = 0;
+}
+
+const tmpV = new THREE.Vector3();
+const dq = new THREE.Quaternion();
+const flatQ = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
+const r = new THREE.Vector3(), vc = new THREE.Vector3(), rxn = new THREE.Vector3(), dv = new THREE.Vector3(), low = new THREE.Vector3();
+const FRICTION = 0.45;
+// Impulse at the lowest corner: a shard that lands on a corner bounces a little and tips over, instead of
+// just stopping, because the push up acts off its centre and turns it.
+function contact(s, rLocal, e) {
+  const m = s.mesh;
+  r.copy(rLocal).applyQuaternion(m.quaternion);
+  vc.crossVectors(s.ang, r).add(s.vel);
+  if (vc.y >= 0) return;
+  rxn.crossVectors(r, UP);
+  const j = (-(1 + e) * vc.y) / (1 + s.invI * rxn.lengthSq());
+  s.vel.y += j;
+  s.ang.addScaledVector(rxn, s.invI * j);
+  // Friction against the sliding part of the contact velocity, up to FRICTION × the normal impulse.
+  vc.crossVectors(s.ang, r).add(s.vel);
+  vc.y = 0;
+  const slide = vc.length();
+  if (slide < 1e-6) return;
+  vc.divideScalar(slide);
+  rxn.crossVectors(r, vc);
+  const jt = Math.min(FRICTION * j, slide / (1 + s.invI * rxn.lengthSq()));
+  dv.copy(vc).multiplyScalar(-jt);
+  s.vel.add(dv);
+  s.ang.addScaledVector(rxn.crossVectors(r, dv), s.invI);
+}
+function stepShards(dt, t) {
+  for (const s of shards) {
+    const m = s.mesh;
+    if (t < s.start) continue;
+    s.vel.y -= G * dt;
+    m.position.addScaledVector(s.vel, dt);
+    const w = s.ang.length();
+    if (w > 1e-6) {
+      dq.setFromAxisAngle(tmpV.copy(s.ang).divideScalar(w), w * dt);
+      m.quaternion.premultiply(dq);
+    }
+    let minY = Infinity;
+    for (const p of s.pts) minY = Math.min(minY, tmpV.copy(p).applyQuaternion(m.quaternion).y);
+    if (minY + m.position.y < 0) {
+      // Push at the middle of every corner touching the floor: one corner for a corner landing (so it tips),
+      // all of them for a flat landing (so it bounces straight up).
+      low.set(0, 0, 0);
+      let count = 0;
+      for (const p of s.pts) {
+        if (tmpV.copy(p).applyQuaternion(m.quaternion).y < minY + 0.002) { low.add(p); count++; }
+      }
+      low.divideScalar(count);
+      m.position.y -= minY + m.position.y;
+      contact(s, low, settings.bounce);
+      s.grounded = true;
+    }
+    if (s.grounded) {
+      // Rolling and air losses on the floor, so shards come to rest instead of rocking for ever.
+      s.ang.multiplyScalar(Math.exp(-dt * 2.5));
+      s.vel.x *= Math.exp(-dt * 1.5); s.vel.z *= Math.exp(-dt * 1.5);
+    }
+    // Once a shard is nearly still on the floor, ease it flat so it does not balance on a corner.
+    if (s.grounded && s.vel.lengthSq() < 0.01 && s.ang.lengthSq() < 1) {
+      const n = tmpV.set(0, 0, 1).applyQuaternion(m.quaternion);
+      flatQ.setFromUnitVectors(n, n.y >= 0 ? UP : DOWN).multiply(m.quaternion);
+      m.quaternion.slerp(flatQ, Math.min(1, dt * 6));
+      s.ang.multiplyScalar(Math.exp(-dt * 8));
+    }
+  }
+}
+
+/* ---------- camera ----------
+   view.at goes from 0 (facing the pane, filling the screen) to 1 (looking down at the floor after the break). */
+const view = { at: 0, from: 0, to: 0, t: 1 };
+const camA = new THREE.Vector3(), camB = new THREE.Vector3();
+const lookA = new THREE.Vector3(0, PANE_Y, 0), lookB = new THREE.Vector3(0, 0.1, -0.3);
+const lookNow = new THREE.Vector3();
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  // Back off just far enough that the whole frame fits with a small margin, on wide and tall screens alike.
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const d = Math.max((PANE_H + BAR * 2) * 1.12 / (2 * t), (outerW * 1.12) / (2 * t * camera.aspect));
+  // At eye height and a little to one side, so the glass shows its reflections and the green of its edge.
+  // After the break the camera only steps a little closer and looks down, staying near the photo's centre.
+  camA.set(0.3, EYE, d);
+  camB.set(0.3, EYE, d * 0.85);
+  if (sky) sky.position.set(camA.x, EYE, camA.z);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------- input ---------- */
+const hint = document.getElementById('hint');
+const resetBtn = document.getElementById('reset');
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const paneFront = new THREE.Plane(new THREE.Vector3(0, 0, 1), -PANE_D / 2);
+const hit = new THREE.Vector3();
+canvas.addEventListener('pointerdown', (e) => {
+  if (broke) return;
+  const rect = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  if (!raycaster.ray.intersectPlane(paneFront, hit)) return;
+  const lx = hit.x, ly = hit.y - PANE_Y;
+  if (Math.abs(lx) <= PANE_W / 2 && Math.abs(ly) <= PANE_H / 2) breakAt(lx, ly);
+});
+canvas.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && !broke) {
+    breakAt((Math.random() - 0.5) * PANE_W * 0.4, (Math.random() - 0.5) * PANE_H * 0.4);
+  } else if (e.key === 'r' || e.key === 'R') {
+    if (broke) resetPane();
+  } else return;
+  e.preventDefault();
+});
+resetBtn.addEventListener('click', resetPane);
+
+/* ---------- panel ---------- */
+const menu = document.getElementById('menu');
+const panel = document.getElementById('panel');
+panel.addEventListener('submit', (e) => e.preventDefault());
+menu.addEventListener('click', () => {
+  const open = panel.hidden;
+  panel.hidden = !open;
+  menu.setAttribute('aria-expanded', String(open));
+});
+const pieceButtons = [...panel.querySelectorAll('[data-pieces]')];
+for (const b of pieceButtons) {
+  b.addEventListener('click', () => {
+    for (const o of pieceButtons) o.setAttribute('aria-pressed', String(o === b));
+    settings.pieces = b.dataset.pieces;
+  });
+}
+function slider(id, onChange) {
+  const input = document.getElementById(id);
+  const out = document.getElementById(`${id}-v`);
+  input.addEventListener('input', () => {
+    const v = Number(input.value);
+    out.textContent = v.toFixed(2);
+    onChange(v);
+  });
+}
+slider('force', (v) => { settings.force = v; });
+slider('bounce', (v) => { settings.bounce = v; });
+
+/* ---------- loop ---------- */
+const ease = (x) => x * x * (3 - 2 * x);
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 30);
+  last = now;
+  clock += dt;
+  const still = reduceMotion.matches;
+
+  if (broke) {
+    const t = clock - broke.t0;
+    // 0 to 0.3 s: the cracks run out; 0.55 s on: shards fall, cracks fade, the camera tilts to the floor.
+    crackUniforms.uReveal.value = still ? 99 : broke.maxDist * 1.6 * ease(Math.min(t / 0.3, 1));
+    crackUniforms.uOpacity.value = 0.85 * (1 - THREE.MathUtils.clamp((t - 0.55) / 0.3, 0, 1));
+    for (let k = 0; k < 3; k++) stepShards(dt / 3, t - (dt * (2 - k)) / 3);   // three substeps keep floor contacts steady
+    if (t > 0.55 && view.to !== 1) { view.from = view.at; view.to = 1; view.t = 0; }
+  }
+  view.t = still ? 1 : Math.min(1, view.t + dt / 1.6);
+  view.at = view.from + (view.to - view.from) * ease(view.t);
+  camera.position.lerpVectors(camA, camB, view.at);
+  lookNow.lerpVectors(lookA, lookB, view.at);
+  camera.lookAt(lookNow);
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
