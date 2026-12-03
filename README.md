@@ -1,10 +1,20 @@
 # ThreeJSShatterPane
 
+**Live demo:** https://shatterpane.sudarshantechlabs.com
+
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![three.js r170](https://img.shields.io/badge/three.js-r170-black) ![WebGL](https://img.shields.io/badge/platform-WebGL-blue)
 
 > A big, dusty pane of glass stands in an old room. Click it and it cracks from that point, then falls apart into glass shards that tumble, tip over and settle on the floor, rendered live with three.js.
 
 ThreeJSShatterPane is a single-page WebGL piece. A 3 × 2 m glass sheet in a steel frame stands in a photographed abandoned tiled room, lit by low evening sun through its windows. Clicking the glass sends jagged cracks out from the hit point; a moment later the sheet breaks along those cracks, the pieces at the hit fly back, and the rest slumps to the floor. It is for anyone who has ever wanted to break a window without the cleanup.
+
+## Screenshots
+
+![ThreeJSShatterPane screenshot 1](screenshots/screenshot-1.jpg)
+![ThreeJSShatterPane screenshot 2](screenshots/screenshot-2.jpg)
+![ThreeJSShatterPane screenshot 3](screenshots/screenshot-3.jpg)
+![ThreeJSShatterPane screenshot 4](screenshots/screenshot-4.jpg)
+![ThreeJSShatterPane screenshot 5](screenshots/screenshot-5.jpg)
 
 ## Overview
 
@@ -53,6 +63,22 @@ Requirements: a current browser with WebGL 2 and an internet connection. three.j
 - Fonts: Bricolage Grotesque and JetBrains Mono from Google Fonts
 - Room and light: [Abandoned Tiled Room](https://polyhaven.com/a/abandoned_tiled_room) HDRI from [Poly Haven](https://polyhaven.com/) (CC0), as a 1k `.hdr` (base64 text) and a 4096 × 2048 JPG
 - Node checks: three.js r170 (MIT), fetched into `checks/vendor/` and not committed
+
+## Deployment
+
+Deployed to **Cloudflare Pages**, connected to this GitHub repo, at
+**https://shatterpane.sudarshantechlabs.com**. Every push to `main` deploys automatically.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | (empty, there is no build) |
+| Build output directory | `/` |
+
+`_headers` adds the security headers. There is no `_redirects`: it is one page with no routes.
+
+**Visit counter.** `functions/api/visits.js` is a Cloudflare Pages Function at `/api/visits` (GET reads, POST adds one). The page counts one visit per browser per day and shows the total in the top-right corner — the bottom-right is taken by the Reset button. The count is stored in the shared D1 database `sudarshantechlabs-visits`, bound to the Pages project as `DB`, in the row `shatterpane`; the table creates itself. Without the binding, or on a local server, the counter simply stays hidden.
 
 ## License
 
