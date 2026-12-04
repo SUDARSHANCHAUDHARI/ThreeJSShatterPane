@@ -1,5 +1,5 @@
 // Known-answer check for index.html: cuts the page's own polyArea, clipRect and fracture out of the file.
-// The shards must tile the pane exactly: their areas sum to W × H (2.4 × 1.5 = 3.6), no shard crosses itself, every vertex lies on or
+// The shards must tile the pane exactly: their areas sum to W × H, taken from the page's own PANE_W and PANE_H, no shard crosses itself, every vertex lies on or
 // inside the pane, and no shard is inside-out. Run for many seeds, both piece settings, and hit points at the
 // centre, near an edge and in a corner.
 // --control turns clipping off (clipRect returns the cell unchanged), which must fail.
@@ -16,8 +16,14 @@ let code = cut('polyArea') + cut('clipRect') + cut('fracture');
 if (process.argv.includes('--control')) code = code.replace('let out = poly;', 'return poly; let out = poly;');
 const { polyArea, fracture } = new Function(`${code}; return { polyArea, fracture };`)();
 
-const W = 2.4, H = 1.5;
-const hits = [[0, 0], [1.15, 0.1], [-1.19, -0.74], [0.3, 0.7]];
+/* The pane the page actually uses, read out of it rather than written here. This check used to test a
+   2.4 x 1.5 pane while the page had been 3.0 x 2.0: it was proving the tiling for a size that does not
+   exist, and a fracture bug that only showed at the real aspect would have passed. */
+const dims = src.match(/const PANE_W = ([\d.]+), PANE_H = ([\d.]+)/);
+assert.ok(dims, 'PANE_W / PANE_H not found in the page');
+const W = Number(dims[1]), H = Number(dims[2]);
+// Hit points as fractions of the pane: centre, near the right edge, in a corner, and off-centre.
+const hits = [[0, 0], [0.383 * W, 0.067 * H], [-0.397 * W, -0.493 * H], [0.1 * W, 0.467 * H]];
 let runs = 0, minCount = Infinity, maxCount = 0;
 for (const [spokes, rings] of [[12, 8], [20, 13]]) {
   for (const [hx, hy] of hits) {
@@ -50,4 +56,4 @@ for (const [spokes, rings] of [[12, 8], [20, 13]]) {
     }
   }
 }
-console.log(`fracture ok: ${runs} runs, every run tiles 3.6 to within 1e-5, ${minCount}..${maxCount} shards`);
+console.log(`fracture ok: ${runs} runs on the page's own ${W} x ${H} pane, every run tiles ${(W * H).toFixed(2)} to within 1e-5, ${minCount}..${maxCount} shards`);

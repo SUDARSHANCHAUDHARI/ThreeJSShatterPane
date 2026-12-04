@@ -280,6 +280,12 @@ fetch('textures/abandoned_tiled_room_1k.hdr.b64.txt')
       hdr.mapping = THREE.EquirectangularReflectionMapping;
       scene.environment = hdr;
       URL.revokeObjectURL(url);
+    }, undefined, (err) => {
+      // Without this the blob URL leaks and a bad decode is silent: the glass loses the only
+      // image-based light it has and nothing says why. The fetch's own .catch cannot see a
+      // RGBELoader failure.
+      URL.revokeObjectURL(url);
+      console.error('Shatter Pane: the room HDR did not decode; the glass will not be lit by the room.', err);
     });
   })
   .catch((err) => console.error('Shatter Pane: textures/abandoned_tiled_room_1k.hdr.b64.txt did not load.', err));
@@ -314,7 +320,16 @@ sun.shadow.camera.right = sun.shadow.camera.top = 6;
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 30;
 sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.02;
+/* normalBias offsets the shadow lookup along the surface normal, so with a low sun it also slides the
+   shadow along the ground: the shift is normalBias / tan(elevation). SUN sits 7.26 deg up, where
+   tan is 0.127, so the old flat 0.02 started every contact shadow 0.157 away from the shard that cast
+   it -- 13 times the pane's own thickness, a clear gap under each piece. One shadow texel is the usual
+   amount needed to keep acne off, and here that is (12 units across) / 2048 = 0.00586, which brings
+   the shift down to 0.046. Derived rather than typed so it follows mapSize and the shadow camera.
+   The gap cannot go to zero while the sun is this low, and the sun's direction comes from the HDR's
+   own brightest pixels, so it is not free to move. Measured by checks/shadow-check.mjs. */
+const SHADOW_SPAN = sun.shadow.camera.right - sun.shadow.camera.left;
+sun.shadow.normalBias = SHADOW_SPAN / sun.shadow.mapSize.x;
 /* No shadow.radius here. The window light above is meant to read as broad, but with PCFSoftShadowMap
    r170's getShadow samples a fixed one-texel kernel and never reads shadowRadius -- only the PCF
    branch and point lights do -- so asking for a radius of 6 did nothing. Softening these shadows
@@ -363,8 +378,19 @@ const glass = new THREE.MeshPhysicalMaterial({
   color: 0xf0f6f2, metalness: 0, roughness: 0.6, roughnessMap: smudgeMap, transmission: 1, thickness: PANE_D, ior: 1.52,
   attenuationColor: new THREE.Color(0x9fd8c8), attenuationDistance: 0.6,
   clearcoat: 1, clearcoatRoughness: 0.04,   // stands in for the back surface's own sharp reflection: a real pane has two
-  specularIntensity: 1, envMapIntensity: 1, side: THREE.DoubleSide,
+  specularIntensity: 1, envMapIntensity: 1, side: THREE.FrontSide,
 });
+/* FrontSide, not DoubleSide. r170's transmission pass (WebGLRenderer, the transmissiveObjects loop)
+   tests only `material.side === DoubleSide`, and when it holds it flips the material to BackSide with
+   needsUpdate = true, renders the object again, then flips it back -- an extra draw and a program
+   refresh for every shard, every frame. Both users of this material are closed solids: the shards are
+   ExtrudeGeometry with depth PANE_D, and the intact pane is a BoxGeometry, so a back face is never
+   visible and DoubleSide bought nothing.
+
+   The finding this came from also said the main render pass draws each shard twice. It does not: that
+   branch needs `material.transparent === true` as well, and this material never sets it -- transmission
+   does not imply it. The cost was the transmission pass alone. checks/side-check.mjs pins both r170
+   branches and proves the shard geometry is watertight, which is what makes FrontSide safe. */
 // Seen edge-on, window glass looks pale green because light crosses the whole width of the sheet.
 const glassEdge = new THREE.MeshPhysicalMaterial({
   color: 0xc4e8d8, metalness: 0, roughness: 0.3, transmission: 0.35, thickness: 0.05, ior: 1.52,
