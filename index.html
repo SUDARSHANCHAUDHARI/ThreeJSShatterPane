@@ -511,13 +511,20 @@ const flatQ = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
 const r = new THREE.Vector3(), vc = new THREE.Vector3(), rxn = new THREE.Vector3(), dv = new THREE.Vector3(), low = new THREE.Vector3();
 const FRICTION = 0.45;
+// Under this approach speed a contact does not bounce at all. A shard already down on the floor meets it
+// again at a fraction of one substep of gravity (9.8 / 180 = 5 cm/s), and giving that a bounce is free
+// energy: it is what kept the smallest shards rocking. The first bounce of a 1 m fall arrives at 4.4 m/s,
+// far above this, so the fall itself looks the same.
+const REST_SPEED = 0.25;
 // Impulse at the lowest corner: a shard that lands on a corner bounces a little and tips over, instead of
 // just stopping, because the push up acts off its centre and turns it.
+// Returns whether it pushed, so the resting passes in stepShards know when they have converged.
 function contact(s, rLocal, e) {
   const m = s.mesh;
   r.copy(rLocal).applyQuaternion(m.quaternion);
   vc.crossVectors(s.ang, r).add(s.vel);
-  if (vc.y >= 0) return;
+  if (vc.y >= 0) return false;
+  if (-vc.y < REST_SPEED) e = 0;
   rxn.crossVectors(r, UP);
   const j = (-(1 + e) * vc.y) / (1 + s.invI * rxn.lengthSq());
   s.vel.y += j;
@@ -526,13 +533,14 @@ function contact(s, rLocal, e) {
   vc.crossVectors(s.ang, r).add(s.vel);
   vc.y = 0;
   const slide = vc.length();
-  if (slide < 1e-6) return;
+  if (slide < 1e-6) return true;
   vc.divideScalar(slide);
   rxn.crossVectors(r, vc);
   const jt = Math.min(FRICTION * j, slide / (1 + s.invI * rxn.lengthSq()));
   dv.copy(vc).multiplyScalar(-jt);
   s.vel.add(dv);
   s.ang.addScaledVector(rxn.crossVectors(r, dv), s.invI);
+  return true;
 }
 function stepShards(dt, t) {
   for (const s of shards) {
@@ -558,6 +566,17 @@ function stepShards(dt, t) {
       low.divideScalar(count);
       m.position.y -= minY + m.position.y;
       contact(s, low, settings.bounce);
+      // One impulse at one averaged point leaves a thin plate rocking: it cancels the fall at that
+      // point and turns the shard, which drives another corner into the floor, which turns it back.
+      // So keep pushing, corner by corner and with no bounce, until no corner is still coming down.
+      // A plate lands on one corner, slaps flat and stops, which is what glass does.
+      for (let pass = 0; pass < 3; pass++) {
+        let pushed = false;
+        for (const p of s.pts) {
+          if (tmpV.copy(p).applyQuaternion(m.quaternion).y + m.position.y < 0.0005 && contact(s, p, 0)) pushed = true;
+        }
+        if (!pushed) break;
+      }
       s.grounded = true;
     }
     if (s.grounded) {

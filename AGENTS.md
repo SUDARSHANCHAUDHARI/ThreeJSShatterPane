@@ -9,6 +9,8 @@ ThreeJSShatterPane is a single static page, `index.html`, plus the room's HDR (a
 - `fracture` must tile the pane exactly: the shard areas sum to the pane area, every vertex lies inside the pane, and no shard crosses itself.
 - Cracks are jagged polylines shared by the shards on both sides; short cracks near the hit and the outer ring stay straight.
 - Floor contact applies its impulse at the middle of all corners touching the floor: a flat landing rebounds to bounce² × the drop height, and a corner landing tips over and ends flat.
+- After that impulse, up to three more passes push at every corner still coming down through the floor, with no bounce, until none is. One impulse at one averaged point leaves a thin plate rocking corner to corner for ever.
+- A contact slower than `REST_SPEED` (0.25 m/s) does not bounce at all, whatever the bounce setting. A shard already on the floor meets it again at about one substep of gravity, and bouncing that back is free energy. Shards must come to rest and stay there at both substeps the page can use, 1/180 s and 1/90 s.
 - The grounded skybox is centred on the camera, and the camera stays at `EYE` (1.6 m) height, or the room photo bends.
 - The room loads from `textures/` by relative path; keep it next to `index.html`. `textures/abandoned_tiled_room_4k.jpg` is the visible room. `textures/abandoned_tiled_room_1k.hdr.b64.txt` is the Poly Haven 1k `.hdr` as base64 text: the page fetches it, decodes it to a blob and loads it with `RGBELoader` as `scene.environment` (equirectangular). It must decode byte for byte to Poly Haven's `abandoned_tiled_room_1k.hdr`.
 - The environment HDR is the only image-based light; do not bring back `RoomEnvironment` or the old 8-bit photo as the environment. Exposure stays 2.4 with ACES tone mapping, and the shadow light points from the brightest 0.05% of the HDR's pixels (`SUN`, found by `checks/hdr-check.mjs`).
@@ -38,8 +40,9 @@ Then run each check and its control:
 ```sh
 node fracture-check.mjs ../index.html                 # exit 0: shards tile the pane (area 3.6), in bounds, none crosses itself
 node fracture-check.mjs ../index.html --control       # exit 1: clipping turned off
-node physics-check.mjs ../index.html                  # exit 0: flat drop rebounds to about 0.25 m; corner landing ends flat and still
+node physics-check.mjs ../index.html                  # exit 0: flat drop rebounds to about 0.25 m; corner landing ends flat and still; 40 drops of five sizes come to rest at 1/180 s and 1/90 s
 node physics-check.mjs ../index.html --control        # exit 1: contact impulse sign flipped
+node physics-check.mjs ../index.html --control-rest   # exit 1: the single averaged impulse and the always-on bounce put back, so the small shards rock for ever
 node hdr-check.mjs ../textures/abandoned_tiled_room_1k.hdr.b64.txt vendor/abandoned_tiled_room_1k.hdr   # exit 0: byte-identical decode; prints the sun direction
 ```
 
@@ -59,7 +62,7 @@ A shader or WebGL error does not show up in these checks. It only appears in the
 
 Found by reading the code on 2026-11-12; nothing has been fixed. Parked until the owner finishes his manual test. Fix only what he confirms on screen. "Verified" means checked in the code and r170 source; the rest are reviewer findings or suspicions not yet seen in a browser.
 
-- Flicker, medium: shards never come to rest. Gravity and a bounce impulse run every substep with no sleep state; a reviewer simulation shows small shards wobbling 0.2-2.7 degrees forever at 60 fps, all sizes at 30 fps. `physics-check.mjs` steps at 1/180 s and hides it.
+- ~~Flicker, medium: shards never come to rest. Gravity and a bounce impulse run every substep with no sleep state; a reviewer simulation shows small shards wobbling 0.2-2.7 degrees forever at 60 fps, all sizes at 30 fps. `physics-check.mjs` steps at 1/180 s and hides it.~~ **Fixed 2026-12-04.** Reproduced first, and worse than recorded: 6.3° of tilt and 8.6 rad/s still going after 40 s at 60 fps, 16.4° and 23.6 rad/s at 30 fps, shards hovering up to twice their half-thickness off the floor. The cause was not the missing sleep state but the single averaged impulse, which makes a thin plate rock corner to corner; resting passes and the `REST_SPEED` cut-off settle every size at both substeps, so no sleep state was needed. Covered by check 3 in `checks/physics-check.mjs`, with `--control-rest`.
 - Medium: shards share one DoubleSide transmissive material, so r170 rebuilds it and draws each shard twice every frame on desktop.
 - Low: `normalBias 0.02` with a 7 degree light cuts contact shadows short; `fracture-check.mjs` tests a 2.4x1.5 pane but the page uses 3.0x2.0.
 - Low (verified): `shadow.radius` does nothing with `PCFSoftShadowMap` in r170; the soft branch never reads `shadowRadius`.
